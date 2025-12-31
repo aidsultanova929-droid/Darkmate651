@@ -1,0 +1,226 @@
+import pygame
+import sys
+import random
+
+pygame.init()
+
+# Ekran ölçüləri
+WIDTH, HEIGHT = 480, 640
+screen = pygame.display.set_mode((WIDTH, HEIGHT))
+pygame.display.set_caption("QPython Oyunu")
+
+# Rənglər
+BLACK = (0, 0, 0)
+BLUE = (50, 150, 250)
+RED = (250, 50, 50)
+GRAY = (180, 180, 180)
+WHITE = (255, 255, 255)
+GAME_BG = (255, 255, 255)
+YELLOW = (255, 255, 0)
+
+# Fontlar
+font = pygame.font.Font(None, 40)
+big_font = pygame.font.Font(None, 80)
+
+# Oyunçu
+player_size = 50
+player = pygame.Rect(WIDTH//2 - player_size//2, HEIGHT - 250, player_size, player_size)
+speed = 5
+player_score = 0
+gravity = 5
+is_jumping = False
+jump_height = 100
+jump_origin_y = player.y
+
+# Alt panel və düymələr
+panel_height = HEIGHT // 5
+button_size = 100
+button_left  = pygame.Rect(20, HEIGHT - panel_height + 20, button_size, button_size)
+button_hop   = pygame.Rect(180, HEIGHT - panel_height + 20, button_size, button_size)
+button_right = pygame.Rect(340, HEIGHT - panel_height + 20, button_size, button_size)
+
+# Bloklar
+fall_speed = 5
+blocks = []
+spawn_interval = 2230
+last_spawn_time = pygame.time.get_ticks()
+
+# Hərəkət bayraqları
+moving_left = moving_right = False
+
+# Skor mesajları
+show_text = False
+text_start_time = 0
+text_to_show = ""
+
+# Oyun bitdi
+game_over = False
+crown_rect = pygame.Rect(WIDTH//2 - 25, -50, 50, 50)
+
+# Ad daxil etmək üçün on-screen klaviatura
+input_active = True
+player_name = ""
+letters = [
+    ['A','B','C','D','E','F'],
+    ['G','H','I','J','K','L'],
+    ['M','N','O','P','Q','R'],
+    ['S','T','U','V','W','X'],
+    ['Y','Z','←','ENTER']
+]
+key_buttons = []
+key_w, key_h = 50, 50
+start_x, start_y = 20, 100
+for i, row in enumerate(letters):
+    for j, char in enumerate(row):
+        rect = pygame.Rect(start_x + j*(key_w+10), start_y + i*(key_h+10), key_w, key_h)
+        key_buttons.append({'rect': rect, 'char': char})
+
+def spawn_block():
+    if game_over:
+        return
+    color = RED if random.random() < 0.6 else BLUE
+    size = 30
+    x = random.randint(0, WIDTH - size)
+    y = -size
+    blocks.append({'rect': pygame.Rect(x, y, size, size), 'color': color})
+
+clock = pygame.time.Clock()
+
+while True:
+    current_time = pygame.time.get_ticks()
+    screen.fill(GAME_BG)
+
+    # Eventlər
+    for event in pygame.event.get():
+        if event.type == pygame.QUIT:
+            pygame.quit()
+            sys.exit()
+        elif input_active and event.type == pygame.MOUSEBUTTONDOWN:
+            x, y = event.pos
+            for key in key_buttons:
+                if key['rect'].collidepoint(x, y):
+                    char = key['char']
+                    if char == '←':
+                        player_name = player_name[:-1]
+                    elif char == 'ENTER':
+                        if len(player_name) > 0:
+                            input_active = False
+                    else:
+                        if len(player_name) < 10:
+                            player_name += char
+        elif not input_active:
+            if event.type == pygame.MOUSEBUTTONDOWN:
+                x, y = event.pos
+                if button_left.collidepoint(x, y):
+                    moving_left = True
+                elif button_right.collidepoint(x, y):
+                    moving_right = True
+                elif button_hop.collidepoint(x, y) and not is_jumping:
+                    is_jumping = True
+                    jump_origin_y = player.y
+            elif event.type == pygame.MOUSEBUTTONUP:
+                moving_left = moving_right = False
+
+    # Ad daxil etmək mərhələsi
+    if input_active:
+        prompt_text = font.render("Ad daxil et: " + player_name, True, BLACK)
+        screen.blit(prompt_text, (WIDTH//2 - prompt_text.get_width()//2, 50))
+        for key in key_buttons:
+            pygame.draw.rect(screen, GRAY, key['rect'])
+            text = font.render(key['char'], True, BLACK)
+            screen.blit(text, (key['rect'].x + 10, key['rect'].y + 10))
+        pygame.display.flip()
+        clock.tick(60)
+        continue
+
+    # Hərəkət
+    if moving_left:
+        player.x -= speed
+    if moving_right:
+        player.x += speed
+
+    # Hop
+    if is_jumping:
+        player.y -= gravity
+        if player.y <= jump_origin_y - jump_height:
+            is_jumping = False
+    else:
+        if player.y + player_size < HEIGHT - panel_height:
+            player.y += gravity
+        else:
+            player.y = HEIGHT - panel_height - player_size
+
+    # Oyunçu ekran daxilində
+    player.x = max(0, min(WIDTH - player_size, player.x))
+
+    # Blok spawn
+    if current_time - last_spawn_time >= spawn_interval:
+        spawn_block()
+        last_spawn_time = current_time
+
+    # Blok hərəkəti və toqquşma
+    for block in blocks[:]:
+        block['rect'].y += fall_speed
+        if not game_over and player.colliderect(block['rect']):
+            if block['color'] == RED:
+                player_score += 1
+            else:
+                player_score -= 2
+            player_score = max(player_score, 0)
+            blocks.remove(block)
+            if player_score == 5:
+                show_text = True
+                text_to_show = "Aferin"
+                text_start_time = pygame.time.get_ticks()
+            elif player_score == 10:
+                show_text = True
+                text_to_show = "Süper"
+                text_start_time = pygame.time.get_ticks()
+            elif player_score >= 15:
+                game_over = True
+        elif block['rect'].y > HEIGHT - panel_height:
+            blocks.remove(block)
+
+    # Oyunçu və bloklar
+    pygame.draw.rect(screen, BLUE, player)
+    for block in blocks:
+        pygame.draw.rect(screen, block['color'], block['rect'])
+
+    # Skor və ad
+    score_bg_rect = pygame.Rect(WIDTH - 180, 10, 170, 50)
+    pygame.draw.rect(screen, GRAY, score_bg_rect)
+    score_text = font.render(f"{player_name}: {player_score}", True, BLACK)
+    screen.blit(score_text, (WIDTH - 170, 20))
+    name_text = font.render(player_name, True, BLACK)
+    screen.blit(name_text, (player.x + player_size//2 - name_text.get_width()//2, player.y - 30))
+
+    # Skor mesajları
+    if show_text:
+        elapsed = pygame.time.get_ticks() - text_start_time
+        if elapsed <= 3000:
+            msg_text = big_font.render(text_to_show, True, RED)
+            screen.blit(msg_text, (WIDTH//2 - msg_text.get_width()//2, HEIGHT//2 - msg_text.get_height()//2))
+        else:
+            show_text = False
+
+    # Tac və oyun bitdi yazısı
+    if game_over:
+        if crown_rect.y < player.y - 20:
+            crown_rect.y += 5
+        pygame.draw.rect(screen, YELLOW, crown_rect)
+        crown_text = font.render("👑", True, BLACK)
+        screen.blit(crown_text, (crown_rect.x + 10, crown_rect.y - 20))
+        end_text = big_font.render("Sen oyunu bitirdin!", True, RED)
+        screen.blit(end_text, (WIDTH//2 - end_text.get_width()//2, HEIGHT//2 - end_text.get_height()//2))
+
+    # Alt panel
+    pygame.draw.rect(screen, GRAY, (0, HEIGHT - panel_height, WIDTH, panel_height))
+    pygame.draw.rect(screen, WHITE, button_left)
+    pygame.draw.rect(screen, WHITE, button_hop)
+    pygame.draw.rect(screen, WHITE, button_right)
+    screen.blit(font.render("←", True, BLACK), (button_left.x + 30, button_left.y + 20))
+    screen.blit(font.render("Hop", True, BLACK), (button_hop.x + 10, button_hop.y + 20))
+    screen.blit(font.render("→", True, BLACK), (button_right.x + 30, button_right.y + 20))
+
+    pygame.display.flip()
+    clock.tick(60)
